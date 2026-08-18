@@ -1,0 +1,95 @@
+stages:
+  - lint
+  - check
+  - test
+  - build
+  - deploy
+
+default:
+  tags:
+    - qr
+
+lint_pre_commit:
+  stage: lint
+  image: python:3.11-slim
+  before_script:
+    - apt-get update && apt-get install -y git
+    - pip install pre-commit
+  script:
+    - pre-commit run --all-files
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+lint_code:
+  stage: check
+  image: python:3.10-slim
+  rules:
+    - changes:
+        - api/**/*
+  script:
+    - pip install flake8
+    - flake8 . --exclude=venv
+
+test_api:
+  stage: test
+  image: python:3.10-slim
+  rules:
+    - changes:
+        - api/**/*
+  script:
+    - pip install -r api/requirements.txt
+    - python api/test_main.py
+
+
+build_api:
+  stage: build
+  image: docker:29
+  services:
+    - docker:29-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  rules:
+    - changes:
+        - api/**/*
+        - front-end-nextjs/**/*
+  before_script:
+    - echo "$CI_JOB_TOKEN" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build -t "$CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHA" ./api
+    - docker push "$CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHA"
+
+build_front:
+  stage: build
+  image: docker:29
+  services:
+    - docker:29-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  rules:
+    - changes:
+        - front-end-nextjs/**/*
+        - api/**/*
+  before_script:
+    - echo "$CI_JOB_TOKEN" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build -t "$CI_REGISTRY_IMAGE/front:$CI_COMMIT_SHA" ./front-end-nextjs
+    - docker push "$CI_REGISTRY_IMAGE/front:$CI_COMMIT_SHA"
+
+argocd_repo_deploy:
+  stage: deploy
+  image:
+    name: alpine/git:latest
+    entrypoint: [""]        # Override image's def git entrypoint so CI can run sh commands
+  before_script:
+    - apk add --no-cache kustomize
+    - git config --global user.email "ci-bot@gitlab.com"
+    - git config --global user.name "GitLabCI bot"
+  script:
+    - git clone https://argocd-repo-token:${MANIFESTS_REPO_TOKEN}@gitlab.com/shotorouu/devops-qr-code-argocd.git
+    - cd devops-qr-code-argocd/dev
+    - kustomize edit set image $CI_REGISTRY_IMAGE/api:$CI_COMMIT_SHA
+    - kustomize edit set image $CI_REGISTRY_IMAGE/front:$CI_COMMIT_SHA
+    - git add kustomization.yml
+    - git diff-index --quiet HEAD || git commit -m "(ci bot) update image tags"     # diff-index to prevent failures if no changes
+    - git push origin main
