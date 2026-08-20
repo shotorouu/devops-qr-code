@@ -16,12 +16,12 @@ RUN apt-get update && apt-get install -y \
     libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd -g 10111 appgroup && \
-    useradd -u 10111 -g appgroup -m -s /bin/bash appuser
+RUN groupadd -g 10001 appgroup && \
+    useradd -u 10001 -g appgroup -m -s /bin/bash appuser
 
 COPY --from=builder /install /usr/local
 COPY --chown=appuser:appgroup . .
 
-USER 10111
+USER 10001
 EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

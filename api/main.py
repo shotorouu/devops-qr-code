@@ -24,7 +24,7 @@ def read_root():
 
 
 # Allowing CORS for local testing
-origins = ["http://192.168.1.8:8085"]
+origins = ["*"]
 
 app.add_middleware(
     CORSMiddleware,
@@ -41,7 +41,7 @@ s3 = boto3.client(
     aws_secret_access_key=os.getenv("AWS_SECRET_KEY"),
 )
 
-bucket_name = "devops-qr-code-s3bucket"  # Add your bucket name here
+bucket_name = os.getenv("AWS_BUCKET_NAME")  # Add your bucket name here
 
 
 @app.get("/healthz/startup")
@@ -76,11 +76,10 @@ async def generate_qr(url: str):
     try:
         # Upload to S3
         s3.put_object(
-            Bucket=bucket_name,
+            Bucket=os.getenv("AWS_BUCKET_NAME"),
             Key=file_name,
             Body=img_byte_arr,
-            ContentType="image/png",
-            ACL="public-read",
+            ContentType="image/png"
         )
 
         # Generate the S3 URL
